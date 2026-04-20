@@ -1,0 +1,894 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>LANCE</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.7.2/socket.io.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/marked/9.1.6/marked.min.js"></script>
+<style>
+  /* ── RESET & BASE ── */
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg:        #08080e;
+    --bg1:       #0d0d18;
+    --bg2:       #111120;
+    --bg3:       #16162a;
+    --border:    #1e1e38;
+    --border2:   #2a2a48;
+    --accent:    #00ff88;
+    --accent2:   #00ccff;
+    --accent3:   #ff4466;
+    --warn:      #ffaa00;
+    --text:      #c8c8e8;
+    --text2:     #7878a8;
+    --text3:     #4a4a6a;
+    --hilt:      #00ccff;
+    --excalibur: #ffaa00;
+    --ava:       #aa88ff;
+    --crux:      #ff4466;
+    --font-mono: 'Courier New', monospace;
+    --font-ui:   'Trebuchet MS', sans-serif;
+    --radius:    4px;
+  }
+
+  html, body { height: 100%; background: var(--bg); color: var(--text); font-family: var(--font-ui); font-size: 13px; overflow: hidden; }
+
+  /* ── LAYOUT ── */
+  .app { display: grid; grid-template-rows: 48px 1fr; height: 100vh; }
+  .main { display: grid; grid-template-columns: 220px 1fr; overflow: hidden; }
+  .content { display: grid; grid-template-rows: 1fr; overflow: hidden; }
+
+  /* ── TOPBAR ── */
+  .topbar {
+    display: flex; align-items: center; justify-content: space-between;
+    background: var(--bg1); border-bottom: 1px solid var(--border);
+    padding: 0 20px;
+  }
+  .topbar-logo {
+    font-family: var(--font-mono); font-size: 16px; font-weight: bold;
+    color: var(--accent); letter-spacing: 4px;
+  }
+  .topbar-sub { color: var(--text3); font-size: 11px; letter-spacing: 2px; margin-left: 12px; }
+  .topbar-status { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--text2); }
+  .status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 6px var(--accent); animation: pulse 2s infinite; }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.4} }
+
+  /* ── SIDEBAR ── */
+  .sidebar {
+    background: var(--bg1); border-right: 1px solid var(--border);
+    display: flex; flex-direction: column; padding: 12px 0; overflow-y: auto;
+  }
+  .nav-section { padding: 0 12px; margin-bottom: 4px; margin-top: 16px; }
+  .nav-section-label { font-size: 10px; letter-spacing: 2px; color: var(--text3); text-transform: uppercase; padding: 0 8px; margin-bottom: 6px; }
+  .nav-item {
+    display: flex; align-items: center; gap: 10px;
+    padding: 9px 8px; border-radius: var(--radius); cursor: pointer;
+    color: var(--text2); transition: all .15s; font-size: 12px;
+    border: 1px solid transparent;
+  }
+  .nav-item:hover { background: var(--bg3); color: var(--text); }
+  .nav-item.active { background: var(--bg3); color: var(--accent); border-color: var(--border2); }
+  .nav-icon { width: 16px; text-align: center; font-size: 14px; }
+  .nav-badge {
+    margin-left: auto; background: var(--bg); border: 1px solid var(--border2);
+    border-radius: 10px; padding: 1px 7px; font-size: 10px; color: var(--text3);
+  }
+  .engine-tag { margin-left: auto; font-size: 9px; letter-spacing: 1px; font-family: var(--font-mono); }
+  .tag-hilt      { color: var(--hilt); }
+  .tag-excalibur { color: var(--excalibur); }
+  .tag-ava       { color: var(--ava); }
+  .tag-crux      { color: var(--crux); }
+
+  /* ── PAGES ── */
+  .page { display: none; flex-direction: column; height: 100%; overflow: hidden; }
+  .page.active { display: flex; }
+  .page-header { padding: 20px 24px 16px; border-bottom: 1px solid var(--border); flex-shrink: 0; }
+  .page-title { font-size: 18px; font-weight: bold; color: var(--text); margin-bottom: 4px; }
+  .page-sub { color: var(--text2); font-size: 12px; }
+  .page-body { flex: 1; overflow-y: auto; padding: 20px 24px; }
+
+  /* ── SCAN PAGE ── */
+  .scan-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .card {
+    background: var(--bg1); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 16px;
+  }
+  .card-title { font-size: 11px; letter-spacing: 2px; color: var(--text3); text-transform: uppercase; margin-bottom: 12px; }
+  .form-row { margin-bottom: 12px; }
+  .form-label { display: block; font-size: 11px; color: var(--text2); margin-bottom: 5px; }
+  .form-input, .form-select {
+    width: 100%; background: var(--bg); border: 1px solid var(--border2);
+    border-radius: var(--radius); padding: 8px 10px; color: var(--text);
+    font-family: var(--font-mono); font-size: 12px; outline: none;
+    transition: border-color .15s;
+  }
+  .form-input:focus, .form-select:focus { border-color: var(--accent); }
+  .form-select option { background: var(--bg2); }
+  .form-input::placeholder { color: var(--text3); }
+
+  /* Phase checkboxes */
+  .phase-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .phase-check {
+    display: flex; align-items: center; gap: 8px;
+    padding: 8px 10px; border: 1px solid var(--border);
+    border-radius: var(--radius); cursor: pointer; transition: all .15s;
+  }
+  .phase-check:hover { border-color: var(--border2); }
+  .phase-check input { display: none; }
+  .phase-check.checked { border-color: var(--accent); background: rgba(0,255,136,.04); }
+  .phase-dot { width: 8px; height: 8px; border-radius: 50%; }
+  .phase-name { font-size: 12px; font-family: var(--font-mono); }
+  .phase-desc { font-size: 10px; color: var(--text3); margin-top: 1px; }
+
+  /* Buttons */
+  .btn {
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 9px 18px; border-radius: var(--radius); cursor: pointer;
+    font-size: 12px; font-family: var(--font-mono); letter-spacing: 1px;
+    border: 1px solid; transition: all .15s; text-transform: uppercase;
+  }
+  .btn-primary {
+    background: rgba(0,255,136,.1); border-color: var(--accent);
+    color: var(--accent);
+  }
+  .btn-primary:hover { background: rgba(0,255,136,.2); box-shadow: 0 0 12px rgba(0,255,136,.2); }
+  .btn-primary:disabled { opacity: .4; cursor: not-allowed; }
+  .btn-danger {
+    background: rgba(255,68,102,.1); border-color: var(--accent3);
+    color: var(--accent3);
+  }
+  .btn-danger:hover { background: rgba(255,68,102,.2); }
+  .btn-secondary {
+    background: transparent; border-color: var(--border2); color: var(--text2);
+  }
+  .btn-secondary:hover { border-color: var(--text2); color: var(--text); }
+
+  /* ── TERMINAL / LOG ── */
+  .terminal-wrap {
+    background: var(--bg); border: 1px solid var(--border);
+    border-radius: var(--radius); display: flex; flex-direction: column;
+    height: 340px;
+  }
+  .terminal-bar {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 8px 12px; border-bottom: 1px solid var(--border); flex-shrink: 0;
+  }
+  .terminal-title { font-size: 11px; color: var(--text3); font-family: var(--font-mono); letter-spacing: 1px; }
+  .terminal-dots { display: flex; gap: 5px; }
+  .tdot { width: 10px; height: 10px; border-radius: 50%; }
+  .terminal-body {
+    flex: 1; overflow-y: auto; padding: 10px 14px;
+    font-family: var(--font-mono); font-size: 11px; line-height: 1.7;
+  }
+  .log-cmd    { color: var(--text3); }
+  .log-output { color: var(--text); }
+  .log-ok     { color: var(--accent); }
+  .log-warn   { color: var(--warn); }
+  .log-error  { color: var(--accent3); }
+  .log-phase  { color: var(--accent2); font-weight: bold; }
+
+  /* ── REPORTS PAGE ── */
+  .reports-layout { display: grid; grid-template-columns: 260px 1fr; gap: 16px; height: 100%; }
+  .report-list { display: flex; flex-direction: column; gap: 4px; }
+  .report-target {
+    border: 1px solid var(--border); border-radius: var(--radius);
+    overflow: hidden; margin-bottom: 8px;
+  }
+  .report-target-name {
+    padding: 10px 12px; background: var(--bg2); font-family: var(--font-mono);
+    font-size: 11px; color: var(--text2); cursor: pointer;
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .report-target-name:hover { color: var(--text); }
+  .report-items { padding: 4px 0; }
+  .report-item {
+    display: flex; align-items: center; gap: 8px;
+    padding: 7px 16px; cursor: pointer; transition: background .1s;
+    font-size: 12px; color: var(--text2);
+  }
+  .report-item:hover { background: var(--bg3); color: var(--text); }
+  .report-item.active { background: var(--bg3); color: var(--accent); }
+  .report-dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
+  .report-viewer {
+    background: var(--bg1); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 20px; overflow-y: auto;
+    font-family: var(--font-mono); font-size: 12px; line-height: 1.8;
+  }
+  .report-empty { display: flex; align-items: center; justify-content: center; color: var(--text3); height: 100%; }
+
+  /* Markdown styles in report viewer */
+  .report-viewer h1 { color: var(--accent); font-size: 18px; margin-bottom: 12px; border-bottom: 1px solid var(--border); padding-bottom: 8px; }
+  .report-viewer h2 { color: var(--accent2); font-size: 14px; margin: 20px 0 8px; }
+  .report-viewer h3 { color: var(--ava); font-size: 13px; margin: 14px 0 6px; }
+  .report-viewer p  { color: var(--text); margin-bottom: 8px; font-family: var(--font-ui); font-size: 13px; }
+  .report-viewer code { background: var(--bg); padding: 1px 5px; border-radius: 2px; color: var(--accent); font-size: 11px; }
+  .report-viewer pre { background: var(--bg); padding: 12px; border-radius: var(--radius); border: 1px solid var(--border); overflow-x: auto; margin: 10px 0; }
+  .report-viewer pre code { color: var(--text); }
+  .report-viewer ul, .report-viewer ol { padding-left: 20px; margin-bottom: 8px; }
+  .report-viewer li { color: var(--text); margin-bottom: 4px; font-family: var(--font-ui); font-size: 13px; }
+  .report-viewer strong { color: var(--warn); }
+  .report-viewer table { width: 100%; border-collapse: collapse; margin: 10px 0; }
+  .report-viewer th { background: var(--bg2); color: var(--accent2); padding: 8px 10px; text-align: left; border: 1px solid var(--border); }
+  .report-viewer td { padding: 7px 10px; border: 1px solid var(--border); color: var(--text); }
+  .report-viewer tr:nth-child(even) td { background: rgba(255,255,255,.02); }
+
+  /* JSON viewer */
+  .json-viewer { white-space: pre-wrap; word-break: break-all; color: var(--text2); font-size: 11px; }
+  .json-key    { color: var(--accent2); }
+  .json-str    { color: var(--accent); }
+  .json-num    { color: var(--warn); }
+  .json-bool   { color: var(--crux); }
+  .json-null   { color: var(--text3); }
+
+  /* ── CONFIG PAGE ── */
+  .config-sections { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .config-row { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+  .config-row .form-input { flex: 1; }
+  .config-row .btn { flex-shrink: 0; padding: 8px 12px; }
+  .provider-badges { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+  .provider-badge {
+    padding: 4px 12px; border-radius: 20px; font-size: 11px;
+    font-family: var(--font-mono); cursor: pointer;
+    border: 1px solid var(--border2); color: var(--text2); transition: all .15s;
+  }
+  .provider-badge.active { border-color: var(--accent); color: var(--accent); background: rgba(0,255,136,.06); }
+
+  /* ── SEVERITY BADGES ── */
+  .sev { padding: 2px 8px; border-radius: 3px; font-size: 10px; font-family: var(--font-mono); text-transform: uppercase; font-weight: bold; }
+  .sev-critical { background: rgba(255,68,102,.15); color: #ff4466; border: 1px solid rgba(255,68,102,.3); }
+  .sev-high     { background: rgba(255,100,0,.15);  color: #ff6400; border: 1px solid rgba(255,100,0,.3); }
+  .sev-medium   { background: rgba(255,170,0,.12);  color: #ffaa00; border: 1px solid rgba(255,170,0,.3); }
+  .sev-low      { background: rgba(0,204,255,.1);   color: #00ccff; border: 1px solid rgba(0,204,255,.2); }
+  .sev-info     { background: rgba(120,120,168,.1); color: #7878a8; border: 1px solid rgba(120,120,168,.2); }
+
+  /* ── SCROLLBAR ── */
+  ::-webkit-scrollbar { width: 5px; height: 5px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 3px; }
+  ::-webkit-scrollbar-thumb:hover { background: var(--text3); }
+
+  /* ── MISC ── */
+  .divider { height: 1px; background: var(--border); margin: 16px 0; }
+  .flex { display: flex; }
+  .flex-center { display: flex; align-items: center; }
+  .gap-8  { gap: 8px; }
+  .gap-12 { gap: 12px; }
+  .ml-auto { margin-left: auto; }
+  .mt-12 { margin-top: 12px; }
+  .scan-actions { display: flex; gap: 10px; align-items: center; margin-top: 16px; }
+  .scan-status { font-family: var(--font-mono); font-size: 11px; color: var(--text3); }
+  .scan-status.running { color: var(--accent); }
+  .scan-status.error   { color: var(--accent3); }
+  .scan-status.done    { color: var(--accent); }
+  .grid-full { grid-column: 1 / -1; }
+
+  .model-select-wrap { position: relative; }
+  .model-select-wrap .form-select { width: 100%; }
+
+  .empty-state { display: flex; flex-direction: column; align-items: center; justify-content: center; color: var(--text3); gap: 8px; padding: 40px; }
+  .empty-state-icon { font-size: 32px; }
+  .empty-state-text { font-size: 13px; }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- TOPBAR -->
+  <div class="topbar">
+    <div class="flex-center gap-12">
+      <span class="topbar-logo">LANCE</span>
+      <span class="topbar-sub">HILT · EXCALIBUR · AVA · CRUX</span>
+    </div>
+    <div class="topbar-status">
+      <div class="status-dot"></div>
+      <span>localhost:1337</span>
+    </div>
+  </div>
+
+  <div class="main">
+
+    <!-- SIDEBAR -->
+    <div class="sidebar">
+      <div class="nav-section">
+        <div class="nav-section-label">Operations</div>
+        <div class="nav-item active" onclick="showPage('scan')">
+          <span class="nav-icon">⚡</span> New Scan
+        </div>
+        <div class="nav-item" onclick="showPage('reports')">
+          <span class="nav-icon">📂</span> Reports
+          <span class="nav-badge" id="reports-count">0</span>
+        </div>
+      </div>
+
+      <div class="nav-section">
+        <div class="nav-section-label">Engines</div>
+        <div class="nav-item" onclick="showPage('scan'); selectPhase('hilt')">
+          <span class="nav-icon" style="color:var(--hilt)">◈</span>
+          <span>HILT</span>
+          <span class="engine-tag tag-hilt">RECON</span>
+        </div>
+        <div class="nav-item" onclick="showPage('scan'); selectPhase('excalibur')">
+          <span class="nav-icon" style="color:var(--excalibur)">◈</span>
+          <span>EXCALIBUR</span>
+          <span class="engine-tag tag-excalibur">VULN</span>
+        </div>
+        <div class="nav-item" onclick="showPage('scan'); selectPhase('ava')">
+          <span class="nav-icon" style="color:var(--ava)">◈</span>
+          <span>AVA</span>
+          <span class="engine-tag tag-ava">SYNTH</span>
+        </div>
+        <div class="nav-item" onclick="showPage('scan'); selectPhase('crux')">
+          <span class="nav-icon" style="color:var(--crux)">◈</span>
+          <span>CRUX</span>
+          <span class="engine-tag tag-crux">EXPLOIT</span>
+        </div>
+      </div>
+
+      <div class="nav-section">
+        <div class="nav-section-label">Settings</div>
+        <div class="nav-item" onclick="showPage('config')">
+          <span class="nav-icon">⚙</span> Configuration
+        </div>
+      </div>
+    </div>
+
+    <!-- CONTENT -->
+    <div class="content">
+
+      <!-- ══ SCAN PAGE ══ -->
+      <div class="page active" id="page-scan">
+        <div class="page-header">
+          <div class="page-title">New Scan</div>
+          <div class="page-sub">Configure and launch a LANCE operation</div>
+        </div>
+        <div class="page-body">
+          <div class="scan-grid">
+
+            <!-- Target -->
+            <div class="card">
+              <div class="card-title">Target</div>
+              <div class="form-row">
+                <label class="form-label">Input Type</label>
+                <select class="form-select" id="input-type" onchange="updateTargetPlaceholder()">
+                  <option value="domain">Single Domain</option>
+                  <option value="list">Domain List (file path)</option>
+                  <option value="ip">IP / CIDR Range</option>
+                </select>
+              </div>
+              <div class="form-row">
+                <label class="form-label">Target</label>
+                <input class="form-input" id="target-input" type="text" placeholder="e.g. example.com" />
+              </div>
+              <div class="form-row">
+                <label class="form-label">Timeout per tool (seconds)</label>
+                <input class="form-input" id="timeout-input" type="number" value="300" min="10" max="3600" />
+              </div>
+            </div>
+
+            <!-- AI Config -->
+            <div class="card">
+              <div class="card-title">AI Provider</div>
+              <div class="form-row">
+                <label class="form-label">Provider</label>
+                <select class="form-select" id="ai-provider" onchange="onProviderChange()">
+                  <option value="">-- Select Provider --</option>
+                  <option value="ollama">Ollama (Local)</option>
+                  <option value="openai">OpenAI</option>
+                  <option value="gemini">Google Gemini</option>
+                  <option value="anthropic">Anthropic (Claude)</option>
+                  <option value="deepseek">DeepSeek</option>
+                </select>
+              </div>
+              <div class="form-row" id="model-row">
+                <label class="form-label">Model</label>
+                <div class="model-select-wrap">
+                  <select class="form-select" id="model-select">
+                    <option value="">Default</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <!-- Phases -->
+            <div class="card">
+              <div class="card-title">Phases</div>
+              <div class="phase-grid">
+                <label class="phase-check checked" id="phase-hilt" onclick="togglePhase('hilt')">
+                  <input type="checkbox" checked>
+                  <div class="phase-dot" style="background:var(--hilt)"></div>
+                  <div>
+                    <div class="phase-name" style="color:var(--hilt)">HILT</div>
+                    <div class="phase-desc">Recon Engine</div>
+                  </div>
+                </label>
+                <label class="phase-check checked" id="phase-excalibur" onclick="togglePhase('excalibur')">
+                  <input type="checkbox" checked>
+                  <div class="phase-dot" style="background:var(--excalibur)"></div>
+                  <div>
+                    <div class="phase-name" style="color:var(--excalibur)">EXCALIBUR</div>
+                    <div class="phase-desc">Vuln Scanner</div>
+                  </div>
+                </label>
+                <label class="phase-check checked" id="phase-ava" onclick="togglePhase('ava')">
+                  <input type="checkbox" checked>
+                  <div class="phase-dot" style="background:var(--ava)"></div>
+                  <div>
+                    <div class="phase-name" style="color:var(--ava)">AVA</div>
+                    <div class="phase-desc">AI Synthesis</div>
+                  </div>
+                </label>
+                <label class="phase-check checked" id="phase-crux" onclick="togglePhase('crux')">
+                  <input type="checkbox" checked>
+                  <div class="phase-dot" style="background:var(--crux)"></div>
+                  <div>
+                    <div class="phase-name" style="color:var(--crux)">CRUX</div>
+                    <div class="phase-desc">Exploit Engine</div>
+                  </div>
+                </label>
+              </div>
+            </div>
+
+            <!-- Actions -->
+            <div class="card">
+              <div class="card-title">Launch</div>
+              <div style="color:var(--text2); font-size:12px; margin-bottom:16px; line-height:1.6;">
+                All selected phases will run sequentially.<br>
+                Results are saved to <code>results/&lt;target&gt;/</code>
+              </div>
+              <div class="scan-actions">
+                <button class="btn btn-primary" id="btn-launch" onclick="launchScan()">
+                  ▶ LAUNCH
+                </button>
+                <button class="btn btn-danger" id="btn-stop" onclick="stopScan()" style="display:none">
+                  ■ STOP
+                </button>
+                <span class="scan-status" id="scan-status"></span>
+              </div>
+            </div>
+
+            <!-- Terminal — full width -->
+            <div class="card grid-full">
+              <div class="card-title flex-center" style="justify-content:space-between">
+                <span>Live Output</span>
+                <button class="btn btn-secondary" onclick="clearLog()" style="padding:4px 10px;font-size:10px;">CLEAR</button>
+              </div>
+              <div class="terminal-wrap" style="height:300px">
+                <div class="terminal-bar">
+                  <div class="terminal-dots">
+                    <div class="tdot" style="background:#ff5f57"></div>
+                    <div class="tdot" style="background:#febc2e"></div>
+                    <div class="tdot" style="background:#28c840"></div>
+                  </div>
+                  <div class="terminal-title">LANCE // OUTPUT</div>
+                  <div></div>
+                </div>
+                <div class="terminal-body" id="log-body">
+                  <span style="color:var(--text3)">Awaiting launch...</span>
+                </div>
+              </div>
+            </div>
+
+          </div>
+        </div>
+      </div>
+
+      <!-- ══ REPORTS PAGE ══ -->
+      <div class="page" id="page-reports">
+        <div class="page-header">
+          <div class="page-title">Reports</div>
+          <div class="page-sub">Browse scan results from all engines</div>
+        </div>
+        <div class="page-body" style="height:calc(100% - 80px)">
+          <div class="reports-layout" style="height:100%">
+            <div style="overflow-y:auto">
+              <div id="report-list-container">
+                <div class="empty-state">
+                  <div class="empty-state-icon">📂</div>
+                  <div class="empty-state-text">No results yet</div>
+                </div>
+              </div>
+            </div>
+            <div class="report-viewer" id="report-viewer">
+              <div class="report-empty">Select a report to view</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ══ CONFIG PAGE ══ -->
+      <div class="page" id="page-config">
+        <div class="page-header">
+          <div class="page-title">Configuration</div>
+          <div class="page-sub">Manage API keys, AI providers, and engine defaults</div>
+        </div>
+        <div class="page-body">
+          <div class="config-sections">
+
+            <div class="card">
+              <div class="card-title">Default AI Provider</div>
+              <div class="provider-badges" id="provider-badges">
+                <div class="provider-badge" data-provider="ollama" onclick="setDefaultProvider('ollama')">Ollama</div>
+                <div class="provider-badge" data-provider="openai" onclick="setDefaultProvider('openai')">OpenAI</div>
+                <div class="provider-badge" data-provider="gemini" onclick="setDefaultProvider('gemini')">Gemini</div>
+                <div class="provider-badge" data-provider="anthropic" onclick="setDefaultProvider('anthropic')">Anthropic</div>
+                <div class="provider-badge" data-provider="deepseek" onclick="setDefaultProvider('deepseek')">DeepSeek</div>
+              </div>
+              <div class="form-row">
+                <label class="form-label">Ollama Host</label>
+                <div class="config-row">
+                  <input class="form-input" id="cfg-ollama-host" placeholder="http://localhost:11434" />
+                  <button class="btn btn-secondary" onclick="saveConfigKey('ollama_host', 'cfg-ollama-host')">Save</button>
+                </div>
+              </div>
+              <div class="form-row">
+                <label class="form-label">Default Ollama Model</label>
+                <div class="config-row">
+                  <input class="form-input" id="cfg-ollama-model" placeholder="llama3" />
+                  <button class="btn btn-secondary" onclick="saveConfigKey('ollama_model', 'cfg-ollama-model')">Save</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-title">API Keys</div>
+              <div class="form-row">
+                <label class="form-label">OpenAI API Key</label>
+                <div class="config-row">
+                  <input class="form-input" id="cfg-openai-key" type="password" placeholder="sk-..." />
+                  <button class="btn btn-secondary" onclick="saveConfigKey('openai_api_key', 'cfg-openai-key')">Save</button>
+                </div>
+              </div>
+              <div class="form-row">
+                <label class="form-label">Google Gemini API Key</label>
+                <div class="config-row">
+                  <input class="form-input" id="cfg-gemini-key" type="password" placeholder="AIza..." />
+                  <button class="btn btn-secondary" onclick="saveConfigKey('gemini_api_key', 'cfg-gemini-key')">Save</button>
+                </div>
+              </div>
+              <div class="form-row">
+                <label class="form-label">Anthropic API Key</label>
+                <div class="config-row">
+                  <input class="form-input" id="cfg-anthropic-key" type="password" placeholder="sk-ant-..." />
+                  <button class="btn btn-secondary" onclick="saveConfigKey('anthropic_api_key', 'cfg-anthropic-key')">Save</button>
+                </div>
+              </div>
+              <div class="form-row">
+                <label class="form-label">DeepSeek API Key</label>
+                <div class="config-row">
+                  <input class="form-input" id="cfg-deepseek-key" type="password" placeholder="sk-..." />
+                  <button class="btn btn-secondary" onclick="saveConfigKey('deepseek_api_key', 'cfg-deepseek-key')">Save</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-title">Model Overrides</div>
+              <div class="form-row">
+                <label class="form-label">OpenAI Model</label>
+                <div class="config-row">
+                  <input class="form-input" id="cfg-openai-model" placeholder="gpt-4o" />
+                  <button class="btn btn-secondary" onclick="saveConfigKey('openai_model', 'cfg-openai-model')">Save</button>
+                </div>
+              </div>
+              <div class="form-row">
+                <label class="form-label">Gemini Model</label>
+                <div class="config-row">
+                  <input class="form-input" id="cfg-gemini-model" placeholder="gemini-1.5-pro" />
+                  <button class="btn btn-secondary" onclick="saveConfigKey('gemini_model', 'cfg-gemini-model')">Save</button>
+                </div>
+              </div>
+              <div class="form-row">
+                <label class="form-label">Anthropic Model</label>
+                <div class="config-row">
+                  <input class="form-input" id="cfg-anthropic-model" placeholder="claude-sonnet-4-20250514" />
+                  <button class="btn btn-secondary" onclick="saveConfigKey('anthropic_model', 'cfg-anthropic-model')">Save</button>
+                </div>
+              </div>
+              <div class="form-row">
+                <label class="form-label">DeepSeek Model</label>
+                <div class="config-row">
+                  <input class="form-input" id="cfg-deepseek-model" placeholder="deepseek-chat" />
+                  <button class="btn btn-secondary" onclick="saveConfigKey('deepseek_model', 'cfg-deepseek-model')">Save</button>
+                </div>
+              </div>
+            </div>
+
+          </div>
+        </div>
+      </div>
+
+    </div><!-- /content -->
+  </div><!-- /main -->
+</div><!-- /app -->
+
+<script>
+const socket = io();
+let scanning = false;
+let activePhases = new Set(['hilt','excalibur','ava','crux']);
+
+// ── SOCKET ──
+socket.on('connect', () => console.log('Socket connected'));
+socket.on('scan_started', d => {
+  setStatus(`Running on ${d.target}...`, 'running');
+  document.getElementById('btn-launch').disabled = true;
+  document.getElementById('btn-stop').style.display = 'inline-flex';
+  scanning = true;
+});
+socket.on('scan_complete', d => {
+  appendLog('LANCE', `✓ Scan complete for ${d.target}`, 'ok');
+  setStatus('Complete', 'done');
+  document.getElementById('btn-launch').disabled = false;
+  document.getElementById('btn-stop').style.display = 'none';
+  scanning = false;
+  loadReports();
+});
+socket.on('scan_error', d => {
+  appendLog('LANCE', `✗ Error: ${d.msg}`, 'error');
+  setStatus(`Error: ${d.msg}`, 'error');
+  document.getElementById('btn-launch').disabled = false;
+  document.getElementById('btn-stop').style.display = 'none';
+  scanning = false;
+});
+socket.on('log', d => {
+  const typeMap = {cmd:'cmd', output:'output', error:'error'};
+  const cls = colorLine(d.line);
+  appendLog(d.phase, d.line, cls);
+});
+
+function colorLine(line) {
+  if (line.startsWith('$')) return 'cmd';
+  if (/\[OK\]/.test(line))    return 'ok';
+  if (/\[WARN\]/.test(line))  return 'warn';
+  if (/\[ERROR\]/.test(line)) return 'error';
+  if (/\[PHASE\]/.test(line) || /\[HILT\]|\[EXCALIBUR\]|\[AVA\]|\[CRUX\]/.test(line)) return 'phase';
+  return 'output';
+}
+
+function appendLog(phase, line, cls) {
+  const body = document.getElementById('log-body');
+  const el = document.createElement('div');
+  el.className = `log-${cls}`;
+  el.textContent = line;
+  if (body.children.length === 1 && body.children[0].style.color) {
+    body.innerHTML = '';
+  }
+  body.appendChild(el);
+  body.scrollTop = body.scrollHeight;
+}
+
+function clearLog() {
+  document.getElementById('log-body').innerHTML = '<span style="color:var(--text3)">Cleared.</span>';
+}
+
+function setStatus(msg, cls) {
+  const el = document.getElementById('scan-status');
+  el.textContent = msg;
+  el.className = `scan-status ${cls}`;
+}
+
+// ── NAVIGATION ──
+function showPage(name) {
+  document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+  document.getElementById(`page-${name}`).classList.add('active');
+
+  if (name === 'reports') loadReports();
+  if (name === 'config')  loadConfig();
+}
+
+// ── PHASES ──
+function togglePhase(phase) {
+  const el = document.getElementById(`phase-${phase}`);
+  if (activePhases.has(phase)) {
+    activePhases.delete(phase);
+    el.classList.remove('checked');
+  } else {
+    activePhases.add(phase);
+    el.classList.add('checked');
+  }
+}
+
+function selectPhase(phase) {
+  activePhases.clear();
+  activePhases.add(phase);
+  ['hilt','excalibur','ava','crux'].forEach(p => {
+    const el = document.getElementById(`phase-${p}`);
+    if (p === phase) el.classList.add('checked');
+    else el.classList.remove('checked');
+  });
+}
+
+// ── PROVIDER ──
+function onProviderChange() {
+  const provider = document.getElementById('ai-provider').value;
+  const modelSelect = document.getElementById('model-select');
+  modelSelect.innerHTML = '<option value="">Default</option>';
+
+  if (provider === 'ollama') {
+    fetch('/api/ollama/models').then(r=>r.json()).then(d => {
+      d.models.forEach(m => {
+        const opt = document.createElement('option');
+        opt.value = m; opt.textContent = m;
+        modelSelect.appendChild(opt);
+      });
+    });
+  } else {
+    const models = {
+      openai:    ['gpt-4o','gpt-4-turbo','gpt-3.5-turbo'],
+      gemini:    ['gemini-1.5-pro','gemini-1.5-flash','gemini-2.0-flash'],
+      anthropic: ['claude-sonnet-4-20250514','claude-opus-4-20250514','claude-haiku-4-5-20251001'],
+      deepseek:  ['deepseek-chat','deepseek-reasoner'],
+    };
+    (models[provider] || []).forEach(m => {
+      const opt = document.createElement('option');
+      opt.value = m; opt.textContent = m;
+      modelSelect.appendChild(opt);
+    });
+  }
+}
+
+function updateTargetPlaceholder() {
+  const type = document.getElementById('input-type').value;
+  const placeholders = {
+    domain: 'e.g. example.com',
+    list:   'e.g. /home/user/targets.txt',
+    ip:     'e.g. 192.168.1.0/24',
+  };
+  document.getElementById('target-input').placeholder = placeholders[type] || '';
+}
+
+// ── LAUNCH ──
+function launchScan() {
+  if (scanning) return;
+  const target = document.getElementById('target-input').value.trim();
+  if (!target) { alert('Enter a target first.'); return; }
+
+  const phases = [...activePhases];
+  if (phases.length === 0) { alert('Select at least one phase.'); return; }
+
+  const provider = document.getElementById('ai-provider').value;
+  const needsAI = phases.includes('ava') || phases.includes('crux');
+  if (needsAI && !provider) { alert('AVA and CRUX require an AI provider. Select one above.'); return; }
+
+  clearLog();
+  appendLog('LANCE', `Launching scan → ${target}`, 'phase');
+
+  socket.emit('start_scan', {
+    target,
+    input_type: document.getElementById('input-type').value,
+    phases,
+    ai_provider: provider,
+    model: document.getElementById('model-select').value,
+    timeout: parseInt(document.getElementById('timeout-input').value) || 300,
+    skip_crux: !activePhases.has('crux'),
+  });
+}
+
+function stopScan() {
+  appendLog('LANCE', 'Stop requested — kill active processes manually if needed.', 'warn');
+  setStatus('Stopped', 'error');
+  document.getElementById('btn-launch').disabled = false;
+  document.getElementById('btn-stop').style.display = 'none';
+  scanning = false;
+}
+
+// ── REPORTS ──
+function loadReports() {
+  fetch('/api/results').then(r=>r.json()).then(data => {
+    document.getElementById('reports-count').textContent = data.length;
+    const container = document.getElementById('report-list-container');
+
+    if (data.length === 0) {
+      container.innerHTML = '<div class="empty-state"><div class="empty-state-icon">📂</div><div class="empty-state-text">No results yet</div></div>';
+      return;
+    }
+
+    const engineColors = { hilt: 'var(--hilt)', excalibur: 'var(--excalibur)', ava: 'var(--ava)', crux: 'var(--crux)' };
+    const engineLabels = { hilt: 'HILT', excalibur: 'EXCALIBUR', ava: 'AVA', crux: 'CRUX' };
+
+    container.innerHTML = data.map(t => `
+      <div class="report-target">
+        <div class="report-target-name">
+          <span>📁 ${t.name}</span>
+          <span style="font-size:10px;color:var(--text3)">${Object.keys(t.reports).length} reports</span>
+        </div>
+        <div class="report-items">
+          ${Object.entries(t.reports).map(([engine, path]) => `
+            <div class="report-item" onclick="openReport('${path}', this)">
+              <div class="report-dot" style="background:${engineColors[engine]}"></div>
+              <span style="color:${engineColors[engine]};font-family:var(--font-mono);font-size:10px">${engineLabels[engine]}</span>
+              <span style="color:var(--text3);font-size:10px">${path.split('/').pop()}</span>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+    `).join('');
+  });
+}
+
+function openReport(path, el) {
+  document.querySelectorAll('.report-item').forEach(i => i.classList.remove('active'));
+  el.classList.add('active');
+
+  fetch(`/api/report?path=${encodeURIComponent(path)}`).then(r=>r.json()).then(d => {
+    const viewer = document.getElementById('report-viewer');
+    if (d.type === 'markdown') {
+      viewer.innerHTML = marked.parse(d.content);
+    } else {
+      try {
+        const parsed = JSON.parse(d.content);
+        viewer.innerHTML = `<div class="json-viewer">${syntaxHighlight(JSON.stringify(parsed, null, 2))}</div>`;
+      } catch {
+        viewer.innerHTML = `<pre style="color:var(--text);font-size:11px;white-space:pre-wrap">${d.content}</pre>`;
+      }
+    }
+  });
+}
+
+function syntaxHighlight(json) {
+  return json.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+    .replace(/("(\\u[a-zA-Z0-9]{4}|\\[^u]|[^\\"])*"(\s*:)?|\b(true|false|null)\b|-?\d+(?:\.\d*)?(?:[eE][+\-]?\d+)?)/g, m => {
+      let cls = 'json-num';
+      if (/^"/.test(m)) cls = /:$/.test(m) ? 'json-key' : 'json-str';
+      else if (/true|false/.test(m)) cls = 'json-bool';
+      else if (/null/.test(m)) cls = 'json-null';
+      return `<span class="${cls}">${m}</span>`;
+    });
+}
+
+// ── CONFIG ──
+function loadConfig() {
+  fetch('/api/config').then(r=>r.json()).then(cfg => {
+    const fields = {
+      'ollama_host':      'cfg-ollama-host',
+      'ollama_model':     'cfg-ollama-model',
+      'openai_model':     'cfg-openai-model',
+      'gemini_model':     'cfg-gemini-model',
+      'anthropic_model':  'cfg-anthropic-model',
+      'deepseek_model':   'cfg-deepseek-model',
+    };
+    for (const [key, id] of Object.entries(fields)) {
+      const el = document.getElementById(id);
+      if (el && cfg[key]) el.value = cfg[key];
+    }
+    // Highlight active provider
+    const provider = cfg.default_provider;
+    document.querySelectorAll('.provider-badge').forEach(b => {
+      b.classList.toggle('active', b.dataset.provider === provider);
+    });
+  });
+}
+
+function saveConfigKey(key, inputId) {
+  const val = document.getElementById(inputId).value.trim();
+  if (!val) return;
+  fetch('/api/config', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({[key]: val})
+  }).then(() => {
+    const el = document.getElementById(inputId);
+    const orig = el.style.borderColor;
+    el.style.borderColor = 'var(--accent)';
+    setTimeout(() => el.style.borderColor = orig, 1000);
+  });
+}
+
+function setDefaultProvider(provider) {
+  document.querySelectorAll('.provider-badge').forEach(b => {
+    b.classList.toggle('active', b.dataset.provider === provider);
+  });
+  fetch('/api/config', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({default_provider: provider})
+  });
+}
+
+// ── INIT ──
+loadReports();
+</script>
+</body>
+</html>

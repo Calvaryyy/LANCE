@@ -1,0 +1,16 @@
+# Config with API keys
+lance.conf
+
+# Scan results
+results/
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+
+# Zip files
+*.zip
+
+# Ollama model cache
+*.bin
