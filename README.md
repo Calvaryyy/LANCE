@@ -1,6 +1,6 @@
 # LANCE
 **Autonomous Penetration Testing Framework**
-*aeternus | v0.1*
+*Calvary | v0.1*
 
 ---
 
